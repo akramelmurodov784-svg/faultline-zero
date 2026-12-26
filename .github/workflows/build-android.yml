@@ -94,7 +94,7 @@ jobs:
             "isChromeOSOnly": false,
             "isMetaQuest": false,
             "fullScopeUrl": "https://akramelmurodov784-svg.github.io/faultline-zero/",
-            "minSdkVersion": 21,
+            "minSdkVersion": 24,
             "kotlinVersion": "1.9.22",
             "targetSdkVersion": 34
           }
@@ -116,7 +116,6 @@ jobs:
           JAVA_HOME: ${{ steps.java.outputs.path }}
         run: |
           cd twa
-          npx -y @bubblewrap/cli update --skipPwaValidation --manifest=./twa-manifest.json
           printf "faultline123\nfaultline123\n" | npx -y @bubblewrap/cli build
 
       - name: Upload APK & AAB artifacts
