@@ -18,95 +18,26 @@ jobs:
           node-version: '20'
 
       - name: Setup Java 17
-        id: java
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Android SDK (cmdline-tools)
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Verify web manifest reachability
         run: |
-          SDK_DIR="${RUNNER_TEMP}/android-sdk"
-          mkdir -p "$SDK_DIR/cmdline-tools"
-          curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o cmdline-tools.zip
-          unzip -q cmdline-tools.zip -d "$SDK_DIR/cmdline-tools"
-          mv "$SDK_DIR/cmdline-tools/cmdline-tools" "$SDK_DIR/cmdline-tools/latest"
+          curl -fsSL https://akramelmurodov784-svg.github.io/faultline-zero/manifest.json | head -c 500
+          echo ""
 
-          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" --licenses >/dev/null
-          "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" \
-            "platform-tools" \
-            "platforms;android-34" \
-            "build-tools;34.0.0"
-
-          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
-          echo "$SDK_DIR/cmdline-tools/latest/bin:$SDK_DIR/platform-tools" >> "$GITHUB_PATH"
-
-      - name: Configure Bubblewrap (JDK + Android SDK)
-        env:
-          JAVA_HOME_RESOLVED: ${{ steps.java.outputs.path }}
-        run: |
-          JDK_DIR="${JAVA_HOME_RESOLVED:-${JAVA_HOME_17_X64:-/usr/lib/jvm/temurin-17-jdk-amd64}}"
-          SDK_DIR="${ANDROID_HOME}"
-          echo "JDK_DIR=$JDK_DIR"
-          echo "SDK_DIR=$SDK_DIR"
-          ls -la "$SDK_DIR"
-
-          mkdir -p "$HOME/.bubblewrap"
-          cat << EOF > "$HOME/.bubblewrap/config.json"
-          {
-            "jdkPath": "$JDK_DIR",
-            "androidSdkPath": "$SDK_DIR"
-          }
-          EOF
-
-          echo "JAVA_HOME=$JDK_DIR" >> "$GITHUB_ENV"
-
-      - name: Prepare TWA config & test keystore
+      - name: Generate keystore & init TWA project
         run: |
           mkdir -p twa
-          cat << 'EOF' > twa/twa-manifest.json
-          {
-            "packageId": "io.github.akramelmurodov784_svg.faultline_zero",
-            "host": "akramelmurodov784-svg.github.io",
-            "name": "FAULTLINE: ZERO",
-            "launcherName": "Faultline",
-            "display": "fullscreen",
-            "orientation": "portrait",
-            "themeColor": "#090D12",
-            "navigationColor": "#090D12",
-            "navigationColorDark": "#090D12",
-            "navigationDividerColor": "#090D12",
-            "navigationDividerColorDark": "#090D12",
-            "backgroundColor": "#090D12",
-            "enableNotifications": false,
-            "startUrl": "/faultline-zero/",
-            "iconUrl": "https://akramelmurodov784-svg.github.io/faultline-zero/icon-512.png",
-            "maskableIconUrl": "https://akramelmurodov784-svg.github.io/faultline-zero/icon-512.png",
-            "monochromeIconUrl": "https://akramelmurodov784-svg.github.io/faultline-zero/icon-192.png",
-            "splashScreenFadeOutDuration": 300,
-            "signingKey": {
-              "path": "./android.keystore",
-              "alias": "faultline"
-            },
-            "appVersionName": "1.0.0",
-            "appVersionCode": 1,
-            "shortcuts": [],
-            "generatorApp": "bubblewrap-cli",
-            "webManifestUrl": "https://akramelmurodov784-svg.github.io/faultline-zero/manifest.json",
-            "fallbackType": "customtabs",
-            "enableSiteSettingsShortcut": true,
-            "isChromeOSOnly": false,
-            "isMetaQuest": false,
-            "fullScopeUrl": "https://akramelmurodov784-svg.github.io/faultline-zero/",
-            "minSdkVersion": 24,
-            "kotlinVersion": "1.9.22",
-            "targetSdkVersion": 34
-          }
-          EOF
+          cd twa
 
           keytool -genkeypair -v \
-            -keystore twa/android.keystore \
+            -keystore android.keystore \
             -alias faultline \
             -keyalg RSA \
             -keysize 2048 \
@@ -115,10 +46,27 @@ jobs:
             -keypass faultline123 \
             -dname "CN=Faultline, OU=Dev, O=Faultline, L=Tashkent, S=Tashkent, C=UZ"
 
-      - name: Generate Android project & build APK/AAB
+          npx -y @bubblewrap/cli init \
+            --manifest=https://akramelmurodov784-svg.github.io/faultline-zero/manifest.json \
+            --directory=. < /dev/null
+
+      - name: Attach keystore to twa-manifest.json
+        run: |
+          node -e '
+            const fs = require("fs");
+            const p = "twa/twa-manifest.json";
+            const m = JSON.parse(fs.readFileSync(p, "utf8"));
+            m.signingKey = { path: "./android.keystore", alias: "faultline" };
+            if (!m.minSdkVersion || m.minSdkVersion < 24) m.minSdkVersion = 24;
+            m.targetSdkVersion = 34;
+            fs.writeFileSync(p, JSON.stringify(m, null, 2));
+          '
+
+      - name: Build APK & AAB
         run: |
           cd twa
           printf "faultline123\nfaultline123\n" | npx -y @bubblewrap/cli build --skipPwaValidation
+          ls -lh app-release-signed.apk app-release-bundle.aab
 
       - name: Upload APK & AAB artifacts
         uses: actions/upload-artifact@v4
