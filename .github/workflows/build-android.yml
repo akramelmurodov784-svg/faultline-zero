@@ -41,15 +41,17 @@ jobs:
           echo "$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
 
       - name: Create TWA project with Bubblewrap
+        env:
+          JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
         run: |
           mkdir -p twa
           cd twa
-          npx -y @bubblewrap/cli init --manifest=https://akramelmurodov784-svg.github.io/faultline-zero/manifest.json --yes
+          yes "n" | npx -y @bubblewrap/cli init --manifest=https://akramelmurodov784-svg.github.io/faultline-zero/manifest.json
 
       - name: Build APK and AAB
         run: |
           cd twa
-          npx -y @bubblewrap/cli build
+          yes "" | npx -y @bubblewrap/cli build
 
       - name: Upload APK & AAB artifacts
         uses: actions/upload-artifact@v4
