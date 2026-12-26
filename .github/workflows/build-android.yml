@@ -179,10 +179,27 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build AAB & APK
+      - name: Build AAB & Signed APK
         run: |
           cd twa-gradle
           gradle bundleRelease assembleRelease --no-daemon
+
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+          UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          ALIGNED_APK="app/build/outputs/apk/release/app-release-aligned.apk"
+          SIGNED_APK="app/build/outputs/apk/release/app-release-signed.apk"
+
+          "$BUILD_TOOLS/zipalign" -v -p 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks android.keystore \
+            --ks-key-alias faultline \
+            --ks-pass pass:faultline123 \
+            --key-pass pass:faultline123 \
+            --out "$SIGNED_APK" \
+            "$ALIGNED_APK"
+
+          "$BUILD_TOOLS/apksigner" verify "$SIGNED_APK"
+          ls -lh app/build/outputs/bundle/release/app-release.aab "$SIGNED_APK"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -190,4 +207,4 @@ jobs:
           name: faultline-zero-gradle
           path: |
             twa-gradle/app/build/outputs/bundle/release/app-release.aab
-            twa-gradle/app/build/outputs/apk/release/app-release-unsigned.apk
+            twa-gradle/app/build/outputs/apk/release/app-release-signed.apk
