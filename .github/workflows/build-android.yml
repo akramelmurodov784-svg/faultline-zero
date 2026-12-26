@@ -18,6 +18,7 @@ jobs:
           node-version: '20'
 
       - name: Setup Java 17
+        id: java
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
@@ -41,9 +42,22 @@ jobs:
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
           echo "$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
 
-      - name: Prepare TWA config & test keystore
+      - name: Configure Bubblewrap (JDK + Android SDK)
         env:
           ANDROID_HOME: ${{ runner.temp }}/android-sdk
+          JAVA_HOME_RESOLVED: ${{ steps.java.outputs.path }}
+        run: |
+          JDK_DIR="${JAVA_HOME_RESOLVED:-${JAVA_HOME_17_X64:-/usr/lib/jvm/temurin-17-jdk-amd64}}"
+          echo "Using JDK_DIR=$JDK_DIR"
+          mkdir -p "$HOME/.bubblewrap"
+          cat << EOF > "$HOME/.bubblewrap/config.json"
+          {
+            "jdkPath": "$JDK_DIR",
+            "androidSdkPath": "$ANDROID_HOME"
+          }
+          EOF
+
+      - name: Prepare TWA config & test keystore
         run: |
           mkdir -p twa
           cat << 'EOF' > twa/twa-manifest.json
@@ -99,7 +113,7 @@ jobs:
       - name: Generate Android project & build APK/AAB
         env:
           ANDROID_HOME: ${{ runner.temp }}/android-sdk
-          JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
+          JAVA_HOME: ${{ steps.java.outputs.path }}
         run: |
           cd twa
           npx -y @bubblewrap/cli update --skipPwaValidation --manifest=./twa-manifest.json
