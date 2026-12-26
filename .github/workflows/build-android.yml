@@ -6,6 +6,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout repo
@@ -40,18 +41,69 @@ jobs:
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
           echo "$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
 
-      - name: Create TWA project with Bubblewrap
+      - name: Prepare TWA config & test keystore
         env:
-          JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
+          ANDROID_HOME: ${{ runner.temp }}/android-sdk
         run: |
           mkdir -p twa
-          cd twa
-          yes "n" | npx -y @bubblewrap/cli init --manifest=https://akramelmurodov784-svg.github.io/faultline-zero/manifest.json
+          cat << 'EOF' > twa/twa-manifest.json
+          {
+            "packageId": "io.github.akramelmurodov784_svg.faultline_zero",
+            "host": "akramelmurodov784-svg.github.io",
+            "name": "FAULTLINE: ZERO",
+            "launcherName": "Faultline",
+            "display": "fullscreen",
+            "orientation": "portrait",
+            "themeColor": "#090D12",
+            "navigationColor": "#090D12",
+            "navigationColorDark": "#090D12",
+            "navigationDividerColor": "#090D12",
+            "navigationDividerColorDark": "#090D12",
+            "backgroundColor": "#090D12",
+            "enableNotifications": false,
+            "startUrl": "/faultline-zero/",
+            "iconUrl": "https://akramelmurodov784-svg.github.io/faultline-zero/icon-512.png",
+            "maskableIconUrl": "https://akramelmurodov784-svg.github.io/faultline-zero/icon-512.png",
+            "monochromeIconUrl": "https://akramelmurodov784-svg.github.io/faultline-zero/icon-192.png",
+            "splashScreenFadeOutDuration": 300,
+            "signingKey": {
+              "path": "./android.keystore",
+              "alias": "faultline"
+            },
+            "appVersionName": "1.0.0",
+            "appVersionCode": 1,
+            "shortcuts": [],
+            "generatorApp": "bubblewrap-cli",
+            "webManifestUrl": "https://akramelmurodov784-svg.github.io/faultline-zero/manifest.json",
+            "fallbackType": "customtabs",
+            "enableSiteSettingsShortcut": true,
+            "isChromeOSOnly": false,
+            "isMetaQuest": false,
+            "fullScopeUrl": "https://akramelmurodov784-svg.github.io/faultline-zero/",
+            "minSdkVersion": 21,
+            "kotlinVersion": "1.9.22",
+            "targetSdkVersion": 34
+          }
+          EOF
 
-      - name: Build APK and AAB
+          keytool -genkeypair -v \
+            -keystore twa/android.keystore \
+            -alias faultline \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass faultline123 \
+            -keypass faultline123 \
+            -dname "CN=Faultline, OU=Dev, O=Faultline, L=Tashkent, S=Tashkent, C=UZ"
+
+      - name: Generate Android project & build APK/AAB
+        env:
+          ANDROID_HOME: ${{ runner.temp }}/android-sdk
+          JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
         run: |
           cd twa
-          yes "" | npx -y @bubblewrap/cli build
+          npx -y @bubblewrap/cli update --skipPwaValidation --manifest=./twa-manifest.json
+          printf "faultline123\nfaultline123\n" | npx -y @bubblewrap/cli build
 
       - name: Upload APK & AAB artifacts
         uses: actions/upload-artifact@v4
