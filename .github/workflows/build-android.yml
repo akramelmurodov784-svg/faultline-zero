@@ -1,4 +1,4 @@
-name: Build Android TWA (APK & AAB)
+name: Build Android TWA (Gradle)
 
 on:
   workflow_dispatch:
@@ -6,16 +6,11 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
 
       - name: Setup Java 17
         uses: actions/setup-java@v4
@@ -23,21 +18,156 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Verify web manifest reachability
+      - name: Install Android SDK
         run: |
-          curl -fsSL https://akramelmurodov784-svg.github.io/faultline-zero/manifest.json | head -c 500
-          echo ""
+          SDK_ROOT="$HOME/android-sdk"
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+          curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmd.zip
+          unzip -q /tmp/cmd.zip -d "$SDK_ROOT/cmdline-tools"
+          mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
 
-      - name: Generate keystore & init TWA project
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0"
+
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+
+      - name: Create TWA Gradle project & keystore
         run: |
-          mkdir -p twa
-          cd twa
+          mkdir -p twa-gradle/app/src/main/java/io/github/akramelmurodov784_svg/faultline_zero
+          mkdir -p twa-gradle/app/src/main/res/values
+          mkdir -p twa-gradle/gradle/wrapper
+
+          cat << 'EOF' > twa-gradle/settings.gradle
+          rootProject.name = "FaultlineZeroTWA"
+          include ':app'
+          EOF
+
+          cat << 'EOF' > twa-gradle/build.gradle
+          buildscript {
+            repositories {
+              google()
+              mavenCentral()
+            }
+            dependencies {
+              classpath 'com.android.tools.build:gradle:8.5.2'
+            }
+          }
+          allprojects {
+            repositories {
+              google()
+              mavenCentral()
+            }
+          }
+          EOF
+
+          cat << 'EOF' > twa-gradle/gradle.properties
+          org.gradle.jvmargs=-Xmx2048m
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
+          EOF
+
+          cat << 'EOF' > twa-gradle/gradle/wrapper/gradle-wrapper.properties
+          distributionBase=GRADLE_USER_HOME
+          distributionPath=wrapper/dists
+          distributionUrl=https\://services.gradle.org/distributions/gradle-8.7-bin.zip
+          zipStoreBase=GRADLE_USER_HOME
+          zipStorePath=wrapper/dists
+          EOF
+
+          cat << 'EOF' > twa-gradle/app/build.gradle
+          plugins {
+            id 'com.android.application'
+          }
+
+          android {
+            namespace 'io.github.akramelmurodov784_svg.faultline_zero'
+            compileSdk 34
+
+            defaultConfig {
+              applicationId 'io.github.akramelmurodov784_svg.faultline_zero'
+              minSdk 24
+              targetSdk 34
+              versionCode 1
+              versionName '1.0.0'
+            }
+
+            signingConfigs {
+              release {
+                storeFile file('../android.keystore')
+                storePassword 'faultline123'
+                keyAlias 'faultline'
+                keyPassword 'faultline123'
+              }
+            }
+
+            buildTypes {
+              release {
+                signingConfig signingConfigs.release
+                minifyEnabled false
+              }
+            }
+          }
+
+          dependencies {
+            implementation 'androidx.browser:browser:1.8.0'
+          }
+          EOF
+
+          cat << 'EOF' > twa-gradle/app/src/main/res/values/strings.xml
+          <resources>
+            <string name="app_name">FAULTLINE: ZERO</string>
+          </resources>
+          EOF
+
+          cat << 'EOF' > twa-gradle/app/src/main/AndroidManifest.xml
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET" />
+            <application
+              android:label="@string/app_name"
+              android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+              <activity
+                android:name=".MainActivity"
+                android:exported="true"
+                android:screenOrientation="portrait">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN" />
+                  <category android:name="android.intent.category.LAUNCHER" />
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+
+          cat << 'EOF' > twa-gradle/app/src/main/java/io/github/akramelmurodov784_svg/faultline_zero/MainActivity.java
+          package io.github.akramelmurodov784_svg.faultline_zero;
+
+          import android.app.Activity;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import androidx.browser.customtabs.CustomTabsIntent;
+
+          public class MainActivity extends Activity {
+            private static final String GAME_URL = "https://akramelmurodov784-svg.github.io/faultline-zero/";
+
+            @Override
+            protected void onCreate(Bundle savedInstanceState) {
+              super.onCreate(savedInstanceState);
+              CustomTabsIntent intent = new CustomTabsIntent.Builder()
+                  .setShowTitle(false)
+                  .build();
+              intent.launchUrl(this, Uri.parse(GAME_URL));
+              finish();
+            }
+          }
+          EOF
 
           keytool -genkeypair -v \
-            -keystore android.keystore \
+            -keystore twa-gradle/android.keystore \
             -alias faultline \
             -keyalg RSA \
             -keysize 2048 \
@@ -46,32 +176,18 @@ jobs:
             -keypass faultline123 \
             -dname "CN=Faultline, OU=Dev, O=Faultline, L=Tashkent, S=Tashkent, C=UZ"
 
-          npx -y @bubblewrap/cli init \
-            --manifest=https://akramelmurodov784-svg.github.io/faultline-zero/manifest.json \
-            --directory=. < /dev/null
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
 
-      - name: Attach keystore to twa-manifest.json
+      - name: Build AAB & APK
         run: |
-          node -e '
-            const fs = require("fs");
-            const p = "twa/twa-manifest.json";
-            const m = JSON.parse(fs.readFileSync(p, "utf8"));
-            m.signingKey = { path: "./android.keystore", alias: "faultline" };
-            if (!m.minSdkVersion || m.minSdkVersion < 24) m.minSdkVersion = 24;
-            m.targetSdkVersion = 34;
-            fs.writeFileSync(p, JSON.stringify(m, null, 2));
-          '
+          cd twa-gradle
+          gradle bundleRelease assembleRelease --no-daemon
 
-      - name: Build APK & AAB
-        run: |
-          cd twa
-          printf "faultline123\nfaultline123\n" | npx -y @bubblewrap/cli build --skipPwaValidation
-          ls -lh app-release-signed.apk app-release-bundle.aab
-
-      - name: Upload APK & AAB artifacts
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: faultline-zero-android
+          name: faultline-zero-gradle
           path: |
-            twa/app-release-signed.apk
-            twa/app-release-bundle.aab
+            twa-gradle/app/build/outputs/bundle/release/app-release.aab
+            twa-gradle/app/build/outputs/apk/release/app-release-unsigned.apk
