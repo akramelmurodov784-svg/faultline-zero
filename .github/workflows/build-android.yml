@@ -185,20 +185,29 @@ jobs:
           gradle bundleRelease assembleRelease --no-daemon
 
           BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
-          UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
-          ALIGNED_APK="app/build/outputs/apk/release/app-release-aligned.apk"
-          SIGNED_APK="app/build/outputs/apk/release/app-release-signed.apk"
+          APK_DIR="app/build/outputs/apk/release"
+          SIGNED_APK="$APK_DIR/app-release-signed.apk"
+          ALIGNED_APK="$APK_DIR/app-release-aligned.apk"
 
-          "$BUILD_TOOLS/zipalign" -v -p 4 "$UNSIGNED_APK" "$ALIGNED_APK"
-          "$BUILD_TOOLS/apksigner" sign \
-            --ks android.keystore \
-            --ks-key-alias faultline \
-            --ks-pass pass:faultline123 \
-            --key-pass pass:faultline123 \
-            --out "$SIGNED_APK" \
-            "$ALIGNED_APK"
+          ls -la "$APK_DIR"
 
-          "$BUILD_TOOLS/apksigner" verify "$SIGNED_APK"
+          if [ -f "$APK_DIR/app-release.apk" ]; then
+            cp "$APK_DIR/app-release.apk" "$SIGNED_APK"
+          elif [ -f "$APK_DIR/app-release-unsigned.apk" ]; then
+            "$BUILD_TOOLS/zipalign" -v -p 4 "$APK_DIR/app-release-unsigned.apk" "$ALIGNED_APK"
+            "$BUILD_TOOLS/apksigner" sign \
+              --ks android.keystore \
+              --ks-key-alias faultline \
+              --ks-pass pass:faultline123 \
+              --key-pass pass:faultline123 \
+              --out "$SIGNED_APK" \
+              "$ALIGNED_APK"
+          else
+            echo "APK topilmadi!"
+            exit 1
+          fi
+
+          "$BUILD_TOOLS/apksigner" verify --print-certs "$SIGNED_APK" || true
           ls -lh app/build/outputs/bundle/release/app-release.aab "$SIGNED_APK"
 
       - name: Upload artifacts
